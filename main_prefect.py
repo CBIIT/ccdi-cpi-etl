@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import boto3
 
 from prefect import flow, task, get_run_logger
+from study_overlap import refresh_study_overlap
 
 DB_SECRET_NAME = os.getenv("DB_SECRET_NAME", "ccdi-dev-cpi-mysql")
 SNS_TOPIC_ARN  = os.getenv("SNS_TOPIC_ARN",  "arn:aws:sns:us-east-1:893214465464:etl-notification")
@@ -218,6 +219,7 @@ def update_statistics():
         if not use_version_id and not use_version_column:
             raise Exception("domain_counts table is missing a version or version_id column.")
 
+        conn.begin()
         cursor.execute(
             "SELECT version FROM cpi.version ORDER BY version_id DESC LIMIT 1;"
         )
@@ -314,7 +316,10 @@ def update_statistics():
                 logger.info(f"Inserted/Updated {counts_name}: {num_participants}")
 
         logger.info("Statistics table updated.")
+        refresh_study_overlap(conn, new_version_id, logger)
+        conn.commit()
     except Exception as e:
+        conn.rollback()
         logger.error(f"Error updating statistics: {e}")
         raise
     finally:
